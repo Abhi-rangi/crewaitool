@@ -241,7 +241,7 @@ poetry run python document_query_example.py /path/to/document.pdf
    - Extracts images from PDF pages using `PyMuPDF`
    - Runs `OCRTool` on each extracted image
    - Combines PDF text + image-extracted text
-   - Stores everything in a `RagTool` for semantic search
+   - Stores everything in a `RagTool` for semantic search backed by ChromaDB (persisted under the `db/` directory, e.g. `db/chroma.sqlite3`, which is git-ignored)
 
 2. **Query**: When you query a document:
    - Uses RAG Tool to search through all content
