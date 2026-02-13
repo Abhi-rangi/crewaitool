@@ -1,0 +1,201 @@
+<div class="page">
+  <header class="hero">
+    <div>
+      <p class="eyebrow">CrewAI powered</p>
+      <h1>{{ title }}</h1>
+      <p class="lede">
+        Upload PDFs, text files, or images. Pick two to compare, or query a single document. PDFs and images are processed with OCR to extract text. Get markdown reports you can download as <strong>.md</strong> or
+        <strong>.pdf</strong>.
+      </p>
+    </div>
+    <div class="status-block" *ngIf="statusMessage || errorMessage || isComparing">
+      <span class="pill" [class.busy]="isComparing">{{ isComparing ? 'Working' : 'Ready' }}</span>
+      <p class="status" [class.error]="!!errorMessage">{{ errorMessage || statusMessage }}</p>
+      <app-time-taken
+        class="time-widget"
+        [isRunning]="isComparing"
+        [durationMs]="compareDurationMs"
+      ></app-time-taken>
+    </div>
+  </header>
+
+  <section class="card upload-card">
+    <div class="upload-left">
+      <p class="label">1. Upload documents</p>
+      <p class="hint">Supported: PDF, TXT, MD, RTF, PNG, JPG, JPEG, GIF, BMP, WEBP, TIFF. Files are stored locally under <code>/uploads</code>.</p>
+      <label class="dropzone">
+        <input type="file" multiple (change)="onFileInputChange($event)" [disabled]="uploading || isComparing" />
+        <div class="drop-inner">
+          <span class="icon">⤒</span>
+          <p *ngIf="!uploading">Drop files here or click to browse</p>
+          <p *ngIf="uploading">Uploading...</p>
+        </div>
+      </label>
+    </div>
+    <div class="upload-right">
+      <button class="ghost" type="button" (click)="refreshFiles()" [disabled]="isLoadingFiles">Refresh list</button>
+      <p class="tiny">Need a new comparison? Upload fresh files and re-run.</p>
+    </div>
+  </section>
+
+  <section class="card library-card">
+    <div class="card-header">
+      <div>
+        <p class="label">2. Choose files to compare</p>
+        <p class="hint" *ngIf="!files.length">No uploads yet. Add files to start.</p>
+      </div>
+      <div class="selected-pair" *ngIf="files.length">
+        <div class="pair">
+          <span class="pill ghost">A</span>
+          <span class="pair-label">{{ selectedA?.originalName || 'none' }}</span>
+        </div>
+        <div class="pair">
+          <span class="pill ghost">B</span>
+          <span class="pair-label">{{ selectedB?.originalName || 'none' }}</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="file-grid" *ngIf="files.length">
+      <div class="file-row" *ngFor="let file of files; trackBy: trackById">
+        <div class="file-meta">
+          <p class="file-title">{{ file.originalName }}</p>
+          <p class="file-sub">
+            {{ formatSize(file) }} • {{ file.extension }}
+            <span *ngIf="getProcessingInfo(file)"> • {{ getProcessingInfo(file) }}</span>
+          </p>
+        </div>
+        <div class="file-actions">
+          <button type="button" [class.active]="selectedA?.id === file.id" (click)="setSelection('A', file.id)">
+            Use as A
+          </button>
+          <button type="button" [class.active]="selectedB?.id === file.id" (click)="setSelection('B', file.id)">
+            Use as B
+          </button>
+          <button type="button" [class.active]="selectedForQuery?.id === file.id" (click)="setQueryFile(file.id)">
+            Query
+          </button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="card compare-card">
+    <div class="selectors">
+      <div class="field">
+        <label>Document A</label>
+        <select [ngModel]="selectedA?.id" (ngModelChange)="setSelection('A', $event)">
+          <option [ngValue]="undefined">Select a file</option>
+          <option *ngFor="let file of files" [ngValue]="file.id">{{ file.originalName }}</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>Document B</label>
+        <select [ngModel]="selectedB?.id" (ngModelChange)="setSelection('B', $event)">
+          <option [ngValue]="undefined">Select a file</option>
+          <option *ngFor="let file of files" [ngValue]="file.id">{{ file.originalName }}</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="action-row">
+      <button class="primary" type="button" (click)="compare()" [disabled]="!selectedA || !selectedB || isComparing">
+        {{ isComparing ? 'Comparing…' : 'Compare now' }}
+      </button>
+      <p class="tiny" *ngIf="lastModel">Using model: {{ lastModel }}</p>
+    </div>
+
+  </section>
+
+  <section class="card query-card">
+    <div class="card-header">
+      <div>
+        <p class="label">3. Extract text from image or query document</p>
+        <p class="hint">
+          <strong>For images:</strong> Select an image to automatically extract all text via OCR.
+          <strong>For PDFs/Documents:</strong> Select a document and enter a question to query it.
+        </p>
+      </div>
+    </div>
+    <div class="query-section">
+      <div class="field">
+        <label>Select file</label>
+        <select [ngModel]="selectedForQuery?.id" (ngModelChange)="setQueryFile($event)">
+          <option [ngValue]="undefined">Select a file</option>
+          <option *ngFor="let file of files" [ngValue]="file.id">{{ file.originalName }}</option>
+        </select>
+      </div>
+      
+      <!-- Show query field only for non-image files -->
+      <div class="field" *ngIf="selectedForQuery && !isImageFile(selectedForQuery)">
+        <label>Enter your question</label>
+        <textarea
+          [(ngModel)]="queryText"
+          placeholder="e.g., What information is in the charts? What is this document about?"
+          rows="3"
+          [disabled]="isQuerying"
+        ></textarea>
+      </div>
+      
+      <!-- Auto-extract info for images -->
+      <div class="field" *ngIf="selectedForQuery && isImageFile(selectedForQuery)">
+        <p class="hint">
+          <strong>Image selected:</strong> Text extraction started automatically. Click the button to re-extract if needed.
+        </p>
+      </div>
+      
+      <div class="action-row">
+        <button
+          class="primary"
+          type="button"
+          (click)="extractOrQuery()"
+          [disabled]="!selectedForQuery || isQuerying || (!isImageFile(selectedForQuery) && !queryText.trim())"
+        >
+          {{ isQuerying ? 'Processing…' : (selectedForQuery && isImageFile(selectedForQuery) ? 'Re-extract text' : 'Query document') }}
+        </button>
+        <app-time-taken
+          class="time-widget"
+          [isRunning]="isQuerying"
+          [durationMs]="queryDurationMs"
+        ></app-time-taken>
+        <p class="tiny" *ngIf="lastQueryModel">Using model: {{ lastQueryModel }}</p>
+      </div>
+      <div class="content-sources" *ngIf="queryContentSources">
+        <p class="tiny">
+          <span *ngIf="queryContentSources.pdfTextAvailable">PDF text <span class="available">●</span></span>
+          <span *ngIf="queryContentSources.pdfTextAvailable && queryContentSources.imageTextAvailable"> • </span>
+          <span *ngIf="queryContentSources.imageTextAvailable || queryContentSources.imagesProcessed > 0">
+            Images processed: {{ queryContentSources.imagesProcessed }}
+            <span [class.available]="queryContentSources.imageTextAvailable">●</span>
+          </span>
+          <span *ngIf="!queryContentSources.pdfTextAvailable && !queryContentSources.imageTextAvailable && queryContentSources.imagesProcessed === 0">
+            No content available
+          </span>
+        </p>
+      </div>
+    </div>
+  </section>
+
+  <section class="card result-card" *ngIf="hasQueryResult">
+    <div class="card-header">
+      <div>
+        <p class="label">Query result</p>
+        <p class="hint">Answer based on document content including text and images.</p>
+      </div>
+    </div>
+    <div class="markdown" [innerHTML]="queryHtml"></div>
+  </section>
+
+  <section class="card result-card" *ngIf="hasResult">
+    <div class="card-header">
+      <div>
+        <p class="label">4. Comparison report</p>
+        <p class="hint">Rendered preview below. Use the actions to download.</p>
+      </div>
+      <div class="actions">
+        <button class="ghost" type="button" (click)="downloadMarkdown()">Download .md</button>
+      </div>
+    </div>
+    <div class="markdown" [innerHTML]="comparisonHtml"></div>
+  </section>
+</div>

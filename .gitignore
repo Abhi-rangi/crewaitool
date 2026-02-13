@@ -1,0 +1,19 @@
+__pycache__/
+*.py[cod]
+*.log
+
+# Environments
+.env
+env_example.txt
+.venv/
+venv/
+
+# Databases and caches
+db/
+*.sqlite3
+
+# OS / editor files
+.DS_Store
+.vscode/
+.idea/
+
